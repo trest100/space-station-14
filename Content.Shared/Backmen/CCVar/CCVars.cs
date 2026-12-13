@@ -185,4 +185,13 @@ public sealed partial class CCVars
     /// </summary>
     public static readonly CVarDef<int> ReBELLReflectionsMax =
         CVarDef.Create("rebell.reflections_max", 12, CVar.CLIENTONLY);
+    /*
+     * ReBELL 2: урон и кровь
+     */
+
+    /// <summary>
+    ///     Сила экранных всплесков крови при получении физического урона. 0 — выключено.
+    /// </summary>
+    public static readonly CVarDef<float> ReBELLDamageBlood =
+        CVarDef.Create("rebell.damage_blood", 1f, CVar.CLIENTONLY | CVar.ARCHIVE);
 }
