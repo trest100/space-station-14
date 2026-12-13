@@ -170,4 +170,19 @@ public sealed partial class CCVars
     /// </summary>
     public static readonly CVarDef<float> ReBELLExposure =
         CVarDef.Create("rebell.exposure", 0.92f, CVar.CLIENTONLY | CVar.ARCHIVE);
+    /*
+     * ReBELL 2
+     */
+
+    /// <summary>
+    ///     Отражения персонажей в окнах (клиентский визуал).
+    /// </summary>
+    public static readonly CVarDef<bool> ReBELLReflectionsEnabled =
+        CVarDef.Create("rebell.reflections_enabled", true, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    ///     Максимум одновременных отражений на клиенте.
+    /// </summary>
+    public static readonly CVarDef<int> ReBELLReflectionsMax =
+        CVarDef.Create("rebell.reflections_max", 12, CVar.CLIENTONLY);
 }
