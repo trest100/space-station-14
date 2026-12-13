@@ -1,4 +1,4 @@
-﻿using Robust.Shared.Configuration;
+using Robust.Shared.Configuration;
 
 namespace Content.Shared.Backmen.CCVar;
 
@@ -114,6 +114,60 @@ public sealed partial class CCVars
     public static readonly CVarDef<bool> RMCActiveInputMoverEnabled =
         CVarDef.Create("rmc.active_input_mover_enabled", false, CVar.REPLICATED | CVar.SERVER);
 
+
+    /*
+     * ReBELL 2: кровь
+     */
+
+    /// <summary>
+    ///     Интенсивность кровавых следов при физическом уроне (0 — выключено).
+    /// </summary>
     public static readonly CVarDef<int> ReBELLGoreIntensity =
         CVarDef.Create("rebell.gore_intensity", 2, CVar.SERVERONLY);
+
+    /*
+     * ReBELL 2: освещение
+     */
+
+    /// <summary>
+    ///     0 — выключено, 1 — только ореолы, 2 — ореолы + лучи.
+    /// </summary>
+    public static readonly CVarDef<int> ReBELLLightGlow =
+        CVarDef.Create("rebell.light_glow", 2, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    ///     Множитель яркости ореолов/лучей.
+    /// </summary>
+    public static readonly CVarDef<float> ReBELLLightGlowStrength =
+        CVarDef.Create("rebell.light_glow_strength", 0.65f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    ///     Насколько сильно проваливать тени и полутона. 0 — не трогать, 1 — максимум.
+    /// </summary>
+    public static readonly CVarDef<float> ReBELLShadowCrush =
+        CVarDef.Create("rebell.shadow_crush", 0.65f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    ///     Сила динамических теней от мобов. Тень направлена от ближайших источников света.
+    /// </summary>
+    public static readonly CVarDef<float> ReBELLMobShadows =
+        CVarDef.Create("rebell.mob_shadows", 0.7f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    ///     Максимальная скорость поворота тени (рад/с).
+    /// </summary>
+    public static readonly CVarDef<float> ReBELLMobShadowTurnSpeed =
+        CVarDef.Create("rebell.mob_shadow_turn_speed", 3.5f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    ///     Сколько источников света отбрасывают отдельные тени (1–4).
+    /// </summary>
+    public static readonly CVarDef<int> ReBELLMobShadowSources =
+        CVarDef.Create("rebell.mob_shadow_sources", 2, CVar.CLIENTONLY | CVar.ARCHIVE);
+
+    /// <summary>
+    ///     Общая экспозиция кадра. 1 — как есть, меньше — темнее.
+    /// </summary>
+    public static readonly CVarDef<float> ReBELLExposure =
+        CVarDef.Create("rebell.exposure", 0.92f, CVar.CLIENTONLY | CVar.ARCHIVE);
 }
