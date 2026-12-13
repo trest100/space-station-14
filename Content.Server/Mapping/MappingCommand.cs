@@ -28,9 +28,18 @@ namespace Content.Server.Mapping
                 case 1:
                     return CompletionResult.FromHint(Loc.GetString("cmd-hint-mapping-id"));
                 case 2:
-                    var opts = CompletionHelper.UserFilePath(args[1], _resourceMgr.UserData)
-                        .Concat(CompletionHelper.ContentFilePath(args[1], _resourceMgr));
-                    return CompletionResult.FromHintOptions(opts, Loc.GetString("cmd-hint-mapping-path"));
+                    // start-backmen: mapping-completion-crash
+                    try
+                    {
+                        var opts = CompletionHelper.UserFilePath(args[1], _resourceMgr.UserData)
+                            .Concat(CompletionHelper.ContentFilePath(args[1], _resourceMgr));
+                        return CompletionResult.FromHintOptions(opts, Loc.GetString("cmd-hint-mapping-path"));
+                    }
+                    catch (System.Exception)
+                    {
+                        return CompletionResult.Empty;
+                    }
+                    // end-backmen: mapping-completion-crash
                 case 3:
                     return CompletionResult.FromHintOptions(["false", "true"], Loc.GetString("cmd-mapping-hint-grid"));
             }
