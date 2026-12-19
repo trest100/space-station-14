@@ -114,16 +114,21 @@ public sealed partial class CCVars
     public static readonly CVarDef<bool> RMCActiveInputMoverEnabled =
         CVarDef.Create("rmc.active_input_mover_enabled", false, CVar.REPLICATED | CVar.SERVER);
 
-
     /*
-     * ReBELL 2: кровь
+     * ReBELL 2: урон и кровь
      */
 
     /// <summary>
-    ///     Интенсивность кровавых следов при физическом уроне (0 — выключено).
+    ///     Интенсивность кровавых следов на стенах/окнах при физическом уроне. 0 — выключено.
     /// </summary>
     public static readonly CVarDef<int> ReBELLGoreIntensity =
         CVarDef.Create("rebell.gore_intensity", 2, CVar.SERVERONLY);
+
+    /// <summary>
+    ///     Сила экранных всплесков крови при получении физического урона. 0 — выключено.
+    /// </summary>
+    public static readonly CVarDef<float> ReBELLDamageBlood =
+        CVarDef.Create("rebell.damage_blood", 1f, CVar.CLIENTONLY | CVar.ARCHIVE);
 
     /*
      * ReBELL 2: освещение
@@ -170,6 +175,7 @@ public sealed partial class CCVars
     /// </summary>
     public static readonly CVarDef<float> ReBELLExposure =
         CVarDef.Create("rebell.exposure", 0.92f, CVar.CLIENTONLY | CVar.ARCHIVE);
+
     /*
      * ReBELL 2
      */
@@ -185,15 +191,7 @@ public sealed partial class CCVars
     /// </summary>
     public static readonly CVarDef<int> ReBELLReflectionsMax =
         CVarDef.Create("rebell.reflections_max", 12, CVar.CLIENTONLY);
-    /*
-     * ReBELL 2: урон и кровь
-     */
 
-    /// <summary>
-    ///     Сила экранных всплесков крови при получении физического урона. 0 — выключено.
-    /// </summary>
-    public static readonly CVarDef<float> ReBELLDamageBlood =
-        CVarDef.Create("rebell.damage_blood", 1f, CVar.CLIENTONLY | CVar.ARCHIVE);
     /*
      * ReBELL 2: эхо
      */
