@@ -162,7 +162,9 @@ public sealed partial class DiseaseSystem : SharedDiseaseSystem
         TryAddDisease(ent, MemeticAmirmir, carrier);
     }
 
-    private bool _enabled = true;
+    private bool _enabled;
+
+    public bool Enabled => _enabled;
 
     private readonly HashSet<EntityUid> _addQueue = new();
 
@@ -578,6 +580,9 @@ public sealed partial class DiseaseSystem : SharedDiseaseSystem
         ProtoId<DiseasePrototype> addedDisease,
         DiseaseCarrierComponent? target = null)
     {
+        if (!_enabled)
+            return;
+
         if (!Resolve(host, ref target, false))
             return;
 
@@ -613,6 +618,9 @@ public sealed partial class DiseaseSystem : SharedDiseaseSystem
         float chance = 0.7f,
         bool forced = false)
     {
+        if (!_enabled)
+            return;
+
         if (disease == null || !forced && !disease.Infectious)
             return;
         var infectionChance = chance - carrier.Comp.DiseaseResist;
