@@ -1,4 +1,4 @@
-﻿using Robust.Shared.Configuration;
+using Robust.Shared.Configuration;
 
 namespace Content.Shared.Backmen.CCVar;
 
@@ -23,8 +23,8 @@ public sealed partial class CCVars
 
     /// <summary>
     ///     Whether random rolls for psionics are allowed.
-    ///     Guaranteed psionics will still go through.
+    ///     Disabled by default; guaranteed psionics will still go through.
     /// </summary>
     public static readonly CVarDef<bool> PsionicRollsEnabled =
-        CVarDef.Create("psionics.rolls_enabled", true, CVar.SERVERONLY);
+        CVarDef.Create("psionics.rolls_enabled", false, CVar.SERVERONLY);
 }
