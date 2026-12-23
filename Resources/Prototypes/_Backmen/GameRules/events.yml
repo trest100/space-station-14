@@ -93,10 +93,17 @@
   id: PsiBackmenEventsTable
   table: !type:AllSelector
     children:
-    # Disabled: NoosphericZap, NoosphericFry, PsionicCatGotYourTongue, MassMindSwap,
-    # GlimmerWispSpawn, GlimmerRevenantSpawn, NoosphericStorm and the FreeProber variants.
+    - id: NoosphericZap
+    - id: NoosphericFry
+    - id: PsionicCatGotYourTongue
+    - id: MassMindSwap
+    - id: GlimmerWispSpawn
     - id: GlimmerRandomSentience
+    - id: GlimmerRevenantSpawn
     - id: GlimmerBreaker
+    - id: NoosphericStorm
+    - !type:NestedSelector
+      tableId: FreeProberEventsTable
 
 - type: entity
   id: EvilTwinSpawn
