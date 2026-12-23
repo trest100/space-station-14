@@ -1,4 +1,6 @@
 using System.Linq;
+using Content.Shared.Backmen.Body;
+using Content.Shared.Backmen.Body.OrganRelations;
 using Content.Shared.Backmen.Surgery.Pain;
 using Content.Shared.Backmen.Surgery.Traumas;
 using Content.Shared.Backmen.Surgery.Traumas.Components;
@@ -14,6 +16,30 @@ namespace Content.Server.Backmen.Surgery.Trauma.Systems;
 
 public sealed class ServerTraumaSystem : TraumaSystem
 {
+    /// <summary>
+    /// Internal organs absorb only part of a penetrating wound's severity. Previously the full
+    /// wound delta was written to a 15 HP organ, so any qualifying trauma roll destroyed it instantly.
+    /// </summary>
+    private const float OrganDamageSeverityScale = 0.5f;
+
+    /// <summary>
+    /// Relative likelihood of selecting an organ once an OrganDamage roll succeeds.
+    /// Falls back to 1 for species-specific organs not listed here.
+    /// </summary>
+    private static readonly Dictionary<string, float> OrganHitWeights = new()
+    {
+        ["Brain"] = 0.40f,
+        ["Eyes"] = 0.20f,
+        ["Ears"] = 0.25f,
+        ["Tongue"] = 0.15f,
+        ["Heart"] = 0.20f,
+        ["Lungs"] = 0.20f,
+        ["Liver"] = 0.20f,
+        ["Stomach"] = 0.15f,
+        ["Kidneys"] = 0.15f,
+        ["Appendix"] = 0.10f,
+    };
+
     public override void Initialize()
     {
         base.Initialize();
@@ -36,7 +62,7 @@ public sealed class ServerTraumaSystem : TraumaSystem
             if (!bone.BoneWoundable.HasValue || !WoundableQuery.TryComp(bone.BoneWoundable, out var woundable))
                 continue;
 
-            if (!BodyPartQuery.TryComp(bone.BoneWoundable, out var bodyPart) || !bodyPart.Body.HasValue)
+            if (!Body.TryGetWoundableBodyPartInfo(bone.BoneWoundable.Value, out var bodyUid, out _, out _))
                 continue;
 
             if (woundable.WoundableSeverity is WoundableSeverity.Critical or WoundableSeverity.Loss)
@@ -49,10 +75,18 @@ public sealed class ServerTraumaSystem : TraumaSystem
             if (bone.BoneIntegrity >= bone.IntegrityCap)
                 continue;
 
-            if (MobState.IsDead(bodyPart.Body.Value))
+            if (MobState.IsDead(bodyUid))
                 continue;
 
-            ApplyDamageToBone(uid, -bone.BoneRegenerationRate, bone);
+            // Regeneration rates are authored per second; accumulate frame time so
+            // sub-hundredth per-tick amounts do not vanish in FixedPoint2 truncation.
+            bone.RegenerationAccumulated += frameTime;
+            if (bone.RegenerationAccumulated < 1f)
+                continue;
+
+            var boneRegenerationTime = bone.RegenerationAccumulated;
+            bone.RegenerationAccumulated = 0f;
+            ApplyDamageToBone(uid, -(bone.BoneRegenerationRate * boneRegenerationTime), bone);
         }
 
         // Organ regeneration
@@ -68,11 +102,10 @@ public sealed class ServerTraumaSystem : TraumaSystem
             if (MobState.IsDead(organ.Body.Value))
                 continue;
 
-            // Get the body part containing this organ
-            if (organ.BodyPart == null || !BodyPartQuery.TryComp(organ.BodyPart, out var bodyPart))
-                continue;
-
-            if (!WoundableQuery.TryComp(organ.BodyPart, out var woundable))
+            // Get the external woundable hosting this organ. Internal organs live directly
+            // in BodyComponent.Organs, so the legacy BodyPartComponent lookup is not usable.
+            if (!TryGetOrganHostWoundable(uid, out var host)
+                || !WoundableQuery.TryComp(host, out var woundable))
                 continue;
 
             if (woundable.WoundableSeverity is WoundableSeverity.Critical or WoundableSeverity.Loss)
@@ -86,7 +119,15 @@ public sealed class ServerTraumaSystem : TraumaSystem
             if (organ.IntegrityModifiers.Count == 0)
                 continue;
 
-            var regenerationAmount = organ.OrganRegenerationRate;
+            // Regeneration rates are authored per second; accumulate frame time so
+            // sub-hundredth per-tick amounts do not vanish in FixedPoint2 truncation.
+            organ.RegenerationAccumulated += frameTime;
+            if (organ.RegenerationAccumulated < 1f)
+                continue;
+
+            var organRegenerationTime = organ.RegenerationAccumulated;
+            organ.RegenerationAccumulated = 0f;
+            var regenerationAmount = organ.OrganRegenerationRate * organRegenerationTime;
             var modifiersToProcess = organ.IntegrityModifiers.ToList();
 
             foreach (var modifier in modifiersToProcess)
@@ -151,6 +192,10 @@ public sealed class ServerTraumaSystem : TraumaSystem
 
         foreach (var trauma in traumas)
         {
+            var appliedSeverity = trauma == TraumaType.OrganDamage
+                ? severity * FixedPoint2.New(OrganDamageSeverityScale)
+                : severity;
+
             EntityUid? targetChosen = null;
             switch (trauma)
             {
@@ -159,14 +204,7 @@ public sealed class ServerTraumaSystem : TraumaSystem
                     break;
 
                 case TraumaType.OrganDamage:
-                    var organs = Body.GetOrgansForWoundable(target).ToList();
-                    Random.Shuffle(organs);
-
-                    var chosenOrgan = organs.FirstOrNull();
-                    if (chosenOrgan != null)
-                    {
-                        targetChosen = chosenOrgan.Value.Id;
-                    }
+                    targetChosen = PickOrganForTrauma(target);
 
                     break;
                 case TraumaType.Dismemberment:
@@ -181,7 +219,7 @@ public sealed class ServerTraumaSystem : TraumaSystem
             if (targetChosen == null)
                 continue;
 
-            var beforeTraumaInduced = new BeforeTraumaInducedEvent(severity, targetChosen.Value, trauma);
+            var beforeTraumaInduced = new BeforeTraumaInducedEvent(appliedSeverity, targetChosen.Value, trauma);
             RaiseLocalEvent(target, ref beforeTraumaInduced);
 
             if (beforeTraumaInduced.Cancelled)
@@ -195,10 +233,10 @@ public sealed class ServerTraumaSystem : TraumaSystem
                     break;
 
                 case TraumaType.OrganDamage:
-                    var traumaEnt = AddTrauma(targetChosen.Value, target, inflicter, TraumaType.OrganDamage, severity);
-                    if (!TryChangeOrganDamageModifier(targetChosen.Value, severity, traumaEnt, "WoundableDamage"))
+                    var traumaEnt = AddTrauma(targetChosen.Value, target, inflicter, TraumaType.OrganDamage, appliedSeverity);
+                    if (!TryChangeOrganDamageModifier(targetChosen.Value, appliedSeverity, traumaEnt, "WoundableDamage"))
                     {
-                        TryAddOrganDamageModifier(targetChosen.Value, severity, traumaEnt, "WoundableDamage");
+                        TryAddOrganDamageModifier(targetChosen.Value, appliedSeverity, traumaEnt, "WoundableDamage");
                     }
 
                     break;
@@ -226,7 +264,7 @@ public sealed class ServerTraumaSystem : TraumaSystem
 
                     foreach (var child in Wound.GetAllWoundableChildren(target))
                     {
-                        // Funner! Very unlucky of you if your torso gets hit. Rest in pieces
+                        // Funner! Very unlucky of you if your chest gets hit. Rest in pieces
                         Pain.TryAddPainFeelsModifier(nerveSysN.Value,
                             "NerveDamage",
                             child,
@@ -247,13 +285,15 @@ public sealed class ServerTraumaSystem : TraumaSystem
                             TraumaType.Dismemberment,
                             severity);
 
+                        if (!HasComp<BrainComponent>(target))
+                            EnsureComp<DestroyedOrganComponent>(target);
                         Wound.AmputateWoundable(targetChosen.Value, target, target);
                     }
 
                     break;
             }
 
-            Log.Debug($"A new trauma (Raw Severity: {severity}) was created on target: {target}. Type: {trauma}.");
+            Log.Debug($"A new trauma (Raw Severity: {severity}, Applied: {appliedSeverity}) was created on target: {target}. Type: {trauma}.");
         }
 
         // TODO: veins, would have been very lovely to integrate this into vascular system
@@ -264,6 +304,40 @@ public sealed class ServerTraumaSystem : TraumaSystem
         //        ? $"A new trauma (Raw Severity: {severity}) was created on target: {target} of type Vein damage"
         //        : $"Tried to create a trauma on target: {target}, but no trauma was applied. Type: Vein damage.");
         //}
+    }
+
+    private EntityUid? PickOrganForTrauma(EntityUid woundable)
+    {
+        // Detached-bundle brains get protection before a large hit rolls trauma, so keep them
+        // out of the organ-trauma pool until the bundle can eject them intact.
+        var organs = Body.GetOrgansForWoundable(woundable)
+            .Where(organ => organ.Component.OrganSeverity != OrganSeverity.Destroyed
+                && !HasComp<BkmDetachedBrainProtectionComponent>(organ.Id))
+            .ToList();
+        if (organs.Count == 0)
+            return null;
+
+        var totalWeight = 0f;
+        Span<float> weights = stackalloc float[organs.Count];
+        for (var i = 0; i < organs.Count; i++)
+        {
+            var category = organs[i].Component.Category;
+            var weight = category != null && OrganHitWeights.TryGetValue(category.Value.Id, out var configured)
+                ? configured
+                : 1f;
+            weights[i] = weight;
+            totalWeight += weight;
+        }
+
+        var roll = Random.NextFloat() * totalWeight;
+        for (var i = 0; i < organs.Count; i++)
+        {
+            roll -= weights[i];
+            if (roll <= 0f)
+                return organs[i].Id;
+        }
+
+        return organs[^1].Id;
     }
 
     #endregion
@@ -374,27 +448,26 @@ public sealed class ServerTraumaSystem : TraumaSystem
     private void UpdateOrganIntegrity(EntityUid uid, OrganComponent organ)
     {
         var oldIntegrity = organ.OrganIntegrity;
-        organ.OrganIntegrity = FixedPoint2.Clamp(organ.IntegrityModifiers
-                .Aggregate(FixedPoint2.Zero, (current, modifier) => current + modifier.Value),
-            0,
-            organ.IntegrityCap);
+        var damage = organ.IntegrityModifiers
+            .Aggregate(FixedPoint2.Zero, (current, modifier) => current + modifier.Value);
+        organ.OrganIntegrity = FixedPoint2.Clamp(organ.IntegrityCap - damage, 0, organ.IntegrityCap);
 
         if (oldIntegrity != organ.OrganIntegrity)
         {
             var ev = new OrganIntegrityChangedEvent(oldIntegrity, organ.OrganIntegrity);
             RaiseLocalEvent(uid, ref ev);
 
-            if (Container.TryGetContainingContainer((uid, Transform(uid), MetaData(uid)), out var container))
+            if (TryGetOrganHostWoundable(uid, out var host))
             {
                 var ev1 = new OrganIntegrityChangedEventOnWoundable((uid, organ), oldIntegrity, organ.OrganIntegrity);
-                RaiseLocalEvent(container.Owner, ref ev1);
+                RaiseLocalEvent(host, ref ev1);
             }
         }
 
         var nearestSeverity = organ.OrganSeverity;
         foreach (var (severity, value) in organ.IntegrityThresholds.OrderByDescending(kv => kv.Value))
         {
-            if (organ.OrganIntegrity > value)
+            if (organ.OrganIntegrity < value)
                 continue;
 
             nearestSeverity = severity;
@@ -410,10 +483,10 @@ public sealed class ServerTraumaSystem : TraumaSystem
             var ev = new OrganDamageSeverityChanged(old, nearestSeverity);
             RaiseLocalEvent(uid, ref ev);
 
-            if (Container.TryGetContainingContainer((uid, Transform(uid), MetaData(uid)), out var container))
+            if (TryGetOrganHostWoundable(uid, out var host))
             {
                 var ev1 = new OrganDamageSeverityChangedOnWoundable((uid, organ), old, nearestSeverity);
-                RaiseLocalEvent(container.Owner, ref ev1);
+                RaiseLocalEvent(host, ref ev1);
             }
         }
     }
@@ -522,11 +595,43 @@ public sealed class ServerTraumaSystem : TraumaSystem
         var ev = new OrganDamageSeverityChanged(old, severity);
         RaiseLocalEvent(uid, ref ev);
 
-        if (Container.TryGetContainingContainer((uid, Transform(uid), MetaData(uid)), out var container))
+        if (TryGetOrganHostWoundable(uid, out var host))
         {
             var ev1 = new OrganDamageSeverityChangedOnWoundable((uid, organ), old, severity);
-            RaiseLocalEvent(container.Owner, ref ev1);
+            RaiseLocalEvent(host, ref ev1);
         }
+    }
+
+    /// <summary>
+    /// Internal organs live in the body's organ container, not inside their host external organ.
+    /// Woundable-scoped organ damage events must be raised on the external woundable that hosts the organ.
+    /// </summary>
+    private bool TryGetOrganHostWoundable(EntityUid organUid, out EntityUid host)
+    {
+        host = default;
+
+        if (WoundableQuery.HasComponent(organUid))
+        {
+            host = organUid;
+            return true;
+        }
+
+        if (!TryComp<OrganComponent>(organUid, out var organ) || organ.Body is not { } body)
+            return false;
+
+        foreach (var woundable in Body.GetWoundableTargets(body))
+        {
+            foreach (var (organId, _) in Body.GetOrgansForWoundable(woundable))
+            {
+                if (organId != organUid)
+                    continue;
+
+                host = woundable;
+                return true;
+            }
+        }
+
+        return false;
     }
 
     #endregion

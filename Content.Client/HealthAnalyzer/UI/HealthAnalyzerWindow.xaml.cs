@@ -123,9 +123,10 @@ namespace Content.Client.HealthAnalyzer.UI
             // Scan Mode
 
             ScanModeLabel.Text = msg.ScanMode.HasValue
-                ? msg.ScanMode.Value
-                    ? Loc.GetString("health-analyzer-window-scan-mode-active")
-                    : Loc.GetString("health-analyzer-window-scan-mode-inactive")
+                ? $"{Loc.GetString("health-analyzer-window-scan-mode-text")} " +
+                  (msg.ScanMode.Value
+                      ? Loc.GetString("health-analyzer-window-scan-mode-active")
+                      : Loc.GetString("health-analyzer-window-scan-mode-inactive"))
                 : Loc.GetString("health-analyzer-window-entity-unknown-text");
 
             ScanModeLabel.FontColorOverride = msg.ScanMode.HasValue && msg.ScanMode.Value ? Color.Green : Color.Red;
@@ -160,6 +161,9 @@ namespace Content.Client.HealthAnalyzer.UI
             BodyMap.SetEntries(bodyMapEntries, selectedOrgan);
             BodyMap.Visible = scanActive && bodyMapEntries.Count > 0;
             NoDataTex.Visible = !BodyMap.Visible;
+            // start-backmen: analyzer-damaged-organs
+            UpdateDamagedOrgans(msg);
+            // end-backmen: analyzer-damaged-organs
 
             var name = new FormattedMessage();
             name.PushColor(Color.White);
@@ -181,7 +185,9 @@ namespace Content.Client.HealthAnalyzer.UI
                 : Loc.GetString("health-analyzer-window-entity-unknown-value-text");
 
             BloodLabel.Text = !float.IsNaN(msg.BloodLevel)
-                ? $"{msg.BloodLevel * 100:F1} %"
+                ? Loc.GetString("health-analyzer-window-entity-blood-level-inline",
+                    ("level", $"{msg.BloodLevel * 100:F1}"),
+                    ("loss", $"{Math.Clamp((1f - msg.BloodLevel) * 100f, 0f, 100f):F1}"))
                 : Loc.GetString("health-analyzer-window-entity-unknown-value-text");
 
             HungerLabel.Text = !float.IsNaN(msg.HungerLevel)
@@ -192,12 +198,25 @@ namespace Content.Client.HealthAnalyzer.UI
                 ? $"{msg.ThirstLevel * 100:F1} %"
                 : Loc.GetString("health-analyzer-window-entity-unknown-value-text");
 
-            StatusLabel.Text =
-                _entityManager.TryGetComponent<MobStateComponent>(_target.Value, out var mobStateComponent)
-                    ? GetStatus(mobStateComponent.CurrentState)
-                    : Loc.GetString("health-analyzer-window-entity-unknown-text");
+            var hasMobState = _entityManager.TryGetComponent<MobStateComponent>(_target.Value, out var mobStateComponent);
+            var isDead = hasMobState && mobStateComponent!.CurrentState == MobState.Dead;
+
+            StatusLabel.Text = hasMobState
+                ? GetStatus(mobStateComponent!.CurrentState)
+                : Loc.GetString("health-analyzer-window-entity-unknown-text");
+            if (hasMobState)
+                StatusLabel.FontColorOverride = GetStatusColor(mobStateComponent!.CurrentState);
 
             // start-backmen: analyzer-authoritative-damage
+            var bloodlossConsciousness = msg.Damage?.BloodlossConsciousness ?? 0f;
+            if (bloodlossConsciousness <= 0f
+                && msg.PainCauses != null
+                && msg.PainCauses.TryGetValue("Bloodloss", out var painBloodloss)
+                && painBloodloss > 0)
+            {
+                bloodlossConsciousness = painBloodloss;
+            }
+
             if (msg.Damage is { } serverDamage)
             {
                 DamageLabel.Text = serverDamage.Total.ToString();
@@ -316,9 +335,16 @@ namespace Content.Client.HealthAnalyzer.UI
             // end-backmen: nubody wound severity
             // end-backmen: analyzer-authoritative-damage
 
+            if (bloodlossConsciousness > 0f)
+                DrawBloodlossDisplay(bloodlossConsciousness);
+
             // start-backmen: pain
             // Pain Causes
-            var showPainCauses = (msg.PainCauses != null && msg.PainCauses.Count > 0) || msg.TotalPain.HasValue;
+            var showPainCauses = !isDead && (
+                msg.PainCauses?.Any(pair =>
+                    Content.Client.Backmen.Medical.UI.PainCausesDisplay.IsDisplayedPainCause(pair.Key)
+                    && pair.Value > 0) == true
+                || msg.TotalPain.HasValue);
 
             PainCausesDivider.Visible = showPainCauses;
             PainCausesDisplay.Visible = showPainCauses;
@@ -471,6 +497,47 @@ namespace Content.Client.HealthAnalyzer.UI
             };
         }
 
+        private static Color GetStatusColor(MobState mobState)
+        {
+            return mobState switch
+            {
+                MobState.Alive => Color.FromHex("#52D273"),
+                MobState.SoftCritical => Color.FromHex("#FFB454"),
+                MobState.Critical => Color.FromHex("#FF5757"),
+                MobState.Dead => Color.FromHex("#FF4040"),
+                _ => Color.White,
+            };
+        }
+
+        // start-backmen: analyzer-damaged-organs
+        private void UpdateDamagedOrgans(HealthAnalyzerScannedUserMessage msg)
+        {
+            BioScan.RemoveAllChildren();
+
+            var damagedOrgans = msg.OrganAlerts?
+                .Where(organ => organ.IsInternal && organ.Severity != OrganSeverity.Normal)
+                .OrderByDescending(organ => organ.Severity)
+                .ThenBy(organ => organ.Category.Id, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            BioScanContainer.Visible = damagedOrgans is { Count: > 0 };
+            if (damagedOrgans is not { Count: > 0 })
+                return;
+
+            foreach (var organ in damagedOrgans)
+            {
+                var organName = Loc.GetString($"organs-category-{organ.Category.Id.ToLowerInvariant()}");
+                var percent = (int) Math.Round(organ.IntegrityPercent);
+                var locId = organ.Severity == OrganSeverity.Destroyed
+                    ? "health-analyzer-window-organ-destroyed-status"
+                    : "health-analyzer-window-organ-damaged-status";
+                var label = new RichTextLabel();
+                label.SetMarkup(Loc.GetString(locId, ("organ", organName), ("percent", percent)));
+                BioScan.AddChild(label);
+            }
+        }
+        // end-backmen: analyzer-damaged-organs
+
 
         // start-backmen: analyzer-body-organs
         private void DrawDiagnosticGroups(
@@ -569,6 +636,46 @@ namespace Content.Client.HealthAnalyzer.UI
         }
         // end-backmen: analyzer-body-organs
 
+        // start-backmen: analyzer-bloodloss
+        private void DrawBloodlossDisplay(float consciousnessLoss)
+        {
+            if (consciousnessLoss <= 0f)
+                return;
+
+            var card = new PanelContainer
+            {
+                Margin = new Thickness(0, 0, 0, 4),
+                PanelOverride = new StyleBoxFlat
+                {
+                    BackgroundColor = Color.FromHex("#15151B"),
+                    BorderColor = Color.FromHex("#2A2A35"),
+                    BorderThickness = new Thickness(1),
+                },
+            };
+
+            var container = new BoxContainer
+            {
+                Orientation = BoxContainer.LayoutOrientation.Vertical,
+                Margin = new Thickness(8, 6, 8, 6),
+                HorizontalExpand = true,
+            };
+
+            container.AddChild(new Label
+            {
+                Text = Loc.GetString("health-analyzer-window-bloodloss-title"),
+            });
+
+            container.AddChild(new Label
+            {
+                Text = Loc.GetString("health-analyzer-window-bloodloss-consciousness-impact-text",
+                    ("amount", $"{consciousnessLoss:F1}")),
+            });
+
+            card.AddChild(container);
+            GroupsContainer.AddChild(card);
+        }
+        // end-backmen: analyzer-bloodloss
+
         private Texture GetTexture(string texture)
         {
             var rsiPath = new ResPath("/Textures/Objects/Devices/health_analyzer.rsi");
@@ -592,8 +699,9 @@ namespace Content.Client.HealthAnalyzer.UI
         }
 
         /// <summary>
-        /// Asphyxiation and bloodloss are tracked as consciousness modifiers on the server and are not
-        /// stored as wounds. Pain cause values are replicated via the analyzer UI state.
+        /// Asphyxiation is tracked as a consciousness modifier on the server and is not stored as
+        /// wounds. Bloodloss is also a consciousness modifier, but it is displayed separately by
+        /// the analyzer's blood loss card and must not be counted as Airloss damage.
         /// </summary>
         private static void AddNonWoundDamageFromPainCauses(
             Dictionary<string, float>? painCauses,
@@ -617,16 +725,6 @@ namespace Content.Client.HealthAnalyzer.UI
                     damageTypes[ConsciousnessModifierIds.Asphyxiation] += amount;
             }
 
-            if (painCauses.TryGetValue("Bloodloss", out var bloodloss) && bloodloss > 0)
-            {
-                var amount = FixedPoint2.New(bloodloss);
-
-                if (!damageGroups.TryAdd(airlossGroup, amount))
-                    damageGroups[airlossGroup] += amount;
-
-                if (!damageTypes.TryAdd("Bloodloss", amount))
-                    damageTypes["Bloodloss"] += amount;
-            }
         }
 
         // start-backmen: bone-damage-alerts
