@@ -1,16 +1,19 @@
-﻿using System.Linq;
+using System.Linq;
 using Content.IntegrationTests.Fixtures;
+using Content.IntegrationTests.Fixtures.Attributes;
 using Content.Server.Backmen.Disease;
 using Content.Shared.Backmen.Disease;
 using Robust.Shared.GameObjects;
 using Robust.Shared.IoC;
 using Robust.Shared.Map;
 using Robust.Shared.Prototypes;
+using BackmenCCVars = Content.Shared.Backmen.CCVar.CCVars;
 
 namespace Content.IntegrationTests.Tests.Backmen.Disease;
 
 [TestFixture]
 [TestOf(typeof(DiseaseSystem))]
+[EnsureCVar(Side.Server, typeof(BackmenCCVars), nameof(BackmenCCVars.GameDiseaseEnabled), true)]
 public sealed class DiseaseTest : GameTest
 {
     [Test]

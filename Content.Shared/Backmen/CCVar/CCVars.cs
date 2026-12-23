@@ -10,7 +10,7 @@ public sealed partial class CCVars
         GameBarotraumaEnabled = CVarDef.Create("game.barotrauma", true, CVar.SERVERONLY);
 
     public static readonly CVarDef<bool>
-        GameDiseaseEnabled = CVarDef.Create("game.disease", true, CVar.SERVERONLY);
+        GameDiseaseEnabled = CVarDef.Create("game.disease", false, CVar.SERVERONLY);
 
     /// <summary>
     /// Whether the Shipyard is enabled.
